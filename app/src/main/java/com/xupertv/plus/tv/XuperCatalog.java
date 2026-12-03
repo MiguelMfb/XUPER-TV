@@ -109,6 +109,8 @@ final class XuperCatalog {
     private JSONArray extraRootsFor(String kind){
         JSONArray codes=new JSONArray();
         if(kind.equals("movie")||kind.equals("series")){
+            codes.put("masnew_explorar");
+            codes.put("masnew_free");
             codes.put("masnew_kids");
             codes.put("masnew_anime");
             codes.put("masnew_featured");
@@ -143,7 +145,7 @@ final class XuperCatalog {
                         String id=row.optString("columnId",code+"_"+(i+1));
                         if(id.isEmpty())id=code+"_"+(i+1);
                         String label=row.optString("name","").trim();
-                        if(label.isEmpty())label=code.equals("masnew_anime")?"Anime":code.equals("masnew_kids")?"Infantil y Animación":"Destacados";
+                        if(label.isEmpty())label=code.equals("masnew_anime")?"Anime":code.equals("masnew_kids")?"Infantil y Animación":code.equals("masnew_explorar")?"Explorar":code.equals("masnew_free")?"Gratis":"Destacados";
                         if(seen.add(id))out.put(new JSONObject().put("category_id",id).put("category_name",label));
                     }
                 }catch(Exception ignored){}
@@ -210,6 +212,28 @@ final class XuperCatalog {
                         }
                     }
                 }catch(Exception ignored){}
+            }
+            // Hydrate deeper titles from XUPER's full VOD index (v3/searchByName with filter=movie|teleplay)
+            // because getNextColumns shelves only include ~10 preview assets per category.
+            String portalFilter=wantSeries?"teleplay":"movie";
+            String[] shards=new String[]{"a","e","o","i","u"};
+            for(String shard:shards){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                try{
+                    JSONObject resp=portal.call("v3/searchByName",new JSONObject()
+                        .put("value",shard).put("type","1").put("columnId","").put("filter",portalFilter)
+                        .put("pageNum",1).put("pageSize",100));
+                    List<JSONObject> found=extractSearchAssets(resp);
+                    JSONArray filtered=new JSONArray();
+                    for(JSONObject item:found){
+                        if(item!=null&&isSeriesAsset(item)==wantSeries)filtered.put(item);
+                    }
+                    if(filtered.length()>0){
+                        appendMultiCategory(out,byId,new JSONArray(NativeCore.mapAssets(kind,filtered.toString(),"")),kind,"");
+                        if(progress!=null)progress.accept(out.length());
+                    }
+                }catch(InterruptedIOException interrupted){throw interrupted;}
+                catch(Exception ignored){}
             }
         }
         if(out.length()==0)throw new IOException("El portal no devolvió títulos para esta sección.");
@@ -446,31 +470,39 @@ final class XuperCatalog {
                     }
                 }catch(Exception ignored){}
             }
-            // 2. Query v3/searchByName scoped to columnId (if numeric) or category keyword for deep catalog discovery!
+            // 2. Query v3/searchByName with filter=movie|teleplay (empty value returns 0 on XUPER portal).
             boolean hasMore=false;
+            String portalFilter=wantSeries?"teleplay":"movie";
             String keyword=cleanCategoryKeyword(categoryName);
-            if(categoryId!=null&&categoryId.matches("[0-9]+")){
+            String genreTag=canonicalGenreTag(categoryName);
+            String yearTag=extractYearTag(categoryName);
+            String[] shards=new String[]{"a","e","o","i","u"};
+            if(!genreTag.isEmpty()||!yearTag.isEmpty()||keyword.isEmpty()){
+                int idx=(page-1)%shards.length;
+                int shardPage=((page-1)/shards.length)+1;
                 try{
                     JSONObject resp=portal.call("v3/searchByName",new JSONObject()
-                        .put("value","").put("type","1").put("columnId",categoryId).put("filter","")
-                        .put("pageNum",page).put("pageSize",50));
+                        .put("value",shards[idx]).put("type","1").put("columnId","").put("filter",portalFilter)
+                        .put("pageNum",shardPage).put("pageSize",100));
                     List<JSONObject> found=extractSearchAssets(resp);
-                    if(found.size()>=50)hasMore=true;
+                    int total=resp.optInt("totalSize",found.size());
+                    if(found.size()>=90||(shardPage*100<total&&!found.isEmpty()))hasMore=true;
                     for(JSONObject a:found){
-                        if(isSeriesAsset(a)==wantSeries){
-                            String cid=a.optString("contentId",a.optString("id",""));
-                            if(!cid.isEmpty()&&seenRaw.add(cid))rawAssets.add(a);
-                        }
+                        if(isSeriesAsset(a)!=wantSeries)continue;
+                        if(!genreTag.isEmpty()&&!a.optString("tags","").toLowerCase(Locale.ROOT).contains(genreTag))continue;
+                        if(!yearTag.isEmpty()&&!a.optString("releaseTime",a.optString("releaseDate","")).startsWith(yearTag))continue;
+                        String cid=a.optString("contentId",a.optString("id",""));
+                        if(!cid.isEmpty()&&seenRaw.add(cid))rawAssets.add(a);
                     }
                 }catch(Exception ignored){}
-            }
-            if(rawAssets.size()<20&&!keyword.isEmpty()){
+            }else{
                 try{
                     JSONObject resp=portal.call("v3/searchByName",new JSONObject()
-                        .put("value",keyword).put("type","1").put("columnId","").put("filter","")
-                        .put("pageNum",page).put("pageSize",50));
+                        .put("value",keyword).put("type","1").put("columnId","").put("filter",portalFilter)
+                        .put("pageNum",page).put("pageSize",100));
                     List<JSONObject> found=extractSearchAssets(resp);
-                    if(found.size()>=50)hasMore=true;
+                    int total=resp.optInt("totalSize",found.size());
+                    if(found.size()>=90||(page*100<total&&!found.isEmpty()))hasMore=true;
                     for(JSONObject a:found){
                         if(isSeriesAsset(a)==wantSeries){
                             String cid=a.optString("contentId",a.optString("id",""));
@@ -517,13 +549,38 @@ final class XuperCatalog {
 
     private static String cleanCategoryKeyword(String label){
         if(label==null)return "";
-        String cleaned=label.replaceAll("(?i)\\b(pel[ií]culas?|movies?|series?|de|del|la|las|el|los|en|y|para|colecci[oó]n|todos|todas|cat[aá]logo)\\b"," ")
+        String cleaned=label.replaceAll("(?i)\\b(pel[ií]culas?|movies?|series?|de|del|la|las|el|los|en|y|para|colecci[oó]n|todos|todas|cat[aá]logo|all|free|gratis)\\b"," ")
             .replaceAll("[^\\p{L}\\p{N}\\s]"," ")
             .replaceAll("\\s{2,}"," ")
             .trim();
         if(cleaned.length()<3)return "";
         String[] parts=cleaned.split("\\s+");
         return parts.length>0?parts[0]:"";
+    }
+    private static String canonicalGenreTag(String label){
+        if(label==null)return "";
+        String n=label.toLowerCase(Locale.ROOT);
+        if(n.contains("acci")||n.contains("action"))return "action";
+        if(n.contains("comedi")||n.contains("comedy"))return "comedy";
+        if(n.contains("drama"))return "drama";
+        if(n.contains("terror")||n.contains("horror"))return "horror";
+        if(n.contains("suspens")||n.contains("thriller"))return "thriller";
+        if(n.contains("ficci")||n.contains("sci"))return "science fiction";
+        if(n.contains("animaci")||n.contains("animation")||n.contains("anime"))return "animation";
+        if(n.contains("aventur")||n.contains("adventure"))return "adventure";
+        if(n.contains("romanc"))return "romance";
+        if(n.contains("crimen")||n.contains("crime"))return "crime";
+        if(n.contains("fantas"))return "fantasy";
+        if(n.contains("famil")||n.contains("infantil")||n.contains("kids"))return "family";
+        if(n.contains("misteri")||n.contains("mystery"))return "mystery";
+        if(n.contains("documental")||n.contains("documentary"))return "documentary";
+        if(n.contains("guerra")||n.contains("war"))return "war";
+        return "";
+    }
+    private static String extractYearTag(String label){
+        if(label==null)return "";
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\b(19|20)\\d{2}\\b").matcher(label);
+        return m.find()?m.group():"";
     }
     JSONObject asset(String id)throws Exception{return asset(id,true);}
     JSONObject asset(String id,boolean series)throws Exception{

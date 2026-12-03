@@ -14,7 +14,130 @@ const XUPER_HOSTS: &[&str] = &[
     "brkhzs.udigkkrc.com",
     "osuhk.m3x8o50te.com",
     "oogoy.f30c96w8.com",
+    "mptec.dhkrxuzcy.com",
+    "ftmrmy.jdfey0cd.com",
+    "fuxok.nguvmqhpk.com",
+    "eajmnp.hcgv1dt8.com",
+    "hinumz.a878kkoyc.com",
+    "krdwvd.swcaw7qx.com",
 ];
+
+const BROWSE_VOWEL_SHARDS: &[&str] = &["a", "e", "o", "i", "u"];
+const BROWSE_DIGIT_SHARDS: &[&str] = &["1", "2", "3", "0", "4", "5", "6", "7", "8", "9"];
+
+const GENRE_CATALOG: &[(&str, &str)] = &[
+    ("Action", "Acción"),
+    ("Comedy", "Comedia"),
+    ("Drama", "Drama"),
+    ("Horror", "Terror"),
+    ("Thriller", "Suspenso"),
+    ("Science Fiction", "Ciencia Ficción"),
+    ("Animation", "Animación"),
+    ("Adventure", "Aventura"),
+    ("Romance", "Romance"),
+    ("Crime", "Crimen"),
+    ("Fantasy", "Fantasía"),
+    ("Family", "Familiar"),
+    ("Mystery", "Misterio"),
+    ("Documentary", "Documental"),
+    ("War", "Guerra"),
+    ("Western", "Western"),
+    ("Musical", "Musical"),
+    ("Sport", "Deportes"),
+];
+
+fn canonical_genre_for_label(label: &str) -> Option<&'static str> {
+    let norm = normalize_text(label);
+    if norm.is_empty() {
+        return None;
+    }
+    let checks: &[(&str, &[&str])] = &[
+        ("Action", &["accion", "action"]),
+        ("Comedy", &["comedia", "comedy"]),
+        ("Drama", &["drama"]),
+        ("Horror", &["terror", "horror", "miedo"]),
+        ("Thriller", &["suspenso", "thriller", "suspense"]),
+        ("Science Fiction", &["ciencia ficcion", "sci fi", "scifi", "science fiction", "ficcion"]),
+        ("Animation", &["animacion", "animation", "anime", "caricatura"]),
+        ("Adventure", &["aventura", "adventure"]),
+        ("Romance", &["romance", "romantica", "amor"]),
+        ("Crime", &["crimen", "crime", "policial", "mafia"]),
+        ("Fantasy", &["fantasia", "fantasy"]),
+        ("Family", &["familiar", "family", "infantil", "kids", "ninos"]),
+        ("Mystery", &["misterio", "mystery"]),
+        ("Documentary", &["documental", "documentary"]),
+        ("War", &["guerra", "war", "belica"]),
+        ("Western", &["western", "oeste"]),
+        ("Musical", &["musical", "musica", "music"]),
+        ("Sport", &["deporte", "deportes", "sport", "sports"]),
+    ];
+    for (tag, kws) in checks {
+        if kws.iter().any(|k| norm.contains(k)) {
+            return Some(*tag);
+        }
+    }
+    None
+}
+
+fn item_matches_genre(tags: &str, genre: &str) -> bool {
+    if genre.is_empty() {
+        return true;
+    }
+    let norm_tags = normalize_text(tags);
+    let norm_genre = normalize_text(genre);
+    if norm_tags.contains(&norm_genre) {
+        return true;
+    }
+    if let Some(canon) = canonical_genre_for_label(genre) {
+        let nc = normalize_text(canon);
+        if norm_tags.contains(&nc) {
+            return true;
+        }
+        if canon == "Science Fiction" && (norm_tags.contains("sci") || norm_tags.contains("ficcion")) {
+            return true;
+        }
+        if canon == "Horror" && norm_tags.contains("terror") {
+            return true;
+        }
+        if canon == "Action" && norm_tags.contains("accion") {
+            return true;
+        }
+        if canon == "Comedy" && norm_tags.contains("comedia") {
+            return true;
+        }
+        if canon == "Animation" && norm_tags.contains("anim") {
+            return true;
+        }
+    }
+    false
+}
+
+fn extract_year_from_label(label: &str) -> Option<String> {
+    let trimmed = label.trim();
+    if trimmed.len() == 4 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(trimmed.to_string());
+    }
+    for tok in trimmed.split(|c: char| !c.is_ascii_digit()) {
+        if tok.len() == 4 && (tok.starts_with("20") || tok.starts_with("19")) {
+            return Some(tok.to_string());
+        }
+    }
+    None
+}
+
+fn clean_category_keyword(label: &str) -> String {
+    let stop = [
+        "pelicula", "peliculas", "movie", "movies", "serie", "series", "de", "del", "la", "las",
+        "el", "los", "en", "y", "para", "coleccion", "todos", "todas", "catalogo", "all", "free",
+        "teatrales",
+    ];
+    let norm = normalize_text(label);
+    norm.split_whitespace()
+        .filter(|w| w.len() >= 3 && !stop.contains(w))
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
 
 const BOOTSTRAP_LIVE_JSON: &str = include_str!("../../config/xuper-live-bootstrap.json");
 
@@ -442,6 +565,7 @@ impl XuperClient {
             .chars()
             .take(4)
             .collect();
+        let tags = first_str(row, &["tags", "categoryName"]);
         Some(json!({
             "kind": kind,
             "id": local_id,
@@ -451,7 +575,36 @@ impl XuperClient {
             "category": category,
             "year": year_str,
             "rating": first_str(row, &["score", "rating"]),
+            "tags": tags,
         }))
+    }
+
+    fn portal_search_page(
+        &self,
+        kind: &str,
+        value: &str,
+        page: i64,
+        page_size: i64,
+    ) -> Result<(Vec<Value>, i64), String> {
+        let filter = match kind {
+            "movie" => "movie",
+            "series" => "teleplay",
+            _ => "",
+        };
+        let resp = self.call(
+            "v3/searchByName",
+            json!({
+                "value": value,
+                "type": "1",
+                "columnId": "",
+                "filter": filter,
+                "pageNum": page.max(1),
+                "pageSize": page_size.clamp(10, 100)
+            }),
+        )?;
+        let assets = extract_search_assets(&resp);
+        let total = resp["totalSize"].as_i64().unwrap_or(assets.len() as i64);
+        Ok((assets, total))
     }
 
     pub fn load_catalog(&self, kind: &str, force: bool) -> Result<Value, String> {
@@ -536,11 +689,45 @@ impl XuperClient {
 
         let want_series = kind == "series";
         let root_code = if want_series { "masnew_series" } else { "masnew_movies" };
-        let rows = self.tree_by_code(root_code)?;
         let mut categories = Vec::new();
         let mut seen_cat = HashSet::new();
         let mut items: Vec<Value> = Vec::new();
         let mut index_by_id: HashMap<String, usize> = HashMap::new();
+
+        // Warm session once so parallel root & deep catalog fetches share one valid token
+        let _ = self.ensure_session();
+
+        let all_roots = [
+            root_code,
+            "masnew_explorar",
+            "masnew_free",
+            "masnew_kids",
+            "masnew_anime",
+            "masnew_featured",
+        ];
+
+        // Fetch curated roots + initial 5 pages of the full XUPER database in parallel!
+        let (root_results, seed_pages) = std::thread::scope(|s| {
+            let root_handles: Vec<_> = all_roots
+                .iter()
+                .map(|&code| s.spawn(move || (code, self.tree_by_code(code))))
+                .collect();
+            let seed_specs: &[(&str, i64)] = &[("a", 1), ("e", 1), ("o", 1), ("i", 1), ("u", 1)];
+            let seed_handles: Vec<_> = seed_specs
+                .iter()
+                .map(|&(val, pg)| s.spawn(move || self.portal_search_page(kind, val, pg, 100)))
+                .collect();
+
+            let rr: Vec<_> = root_handles
+                .into_iter()
+                .filter_map(|h| h.join().ok())
+                .collect();
+            let sr: Vec<_> = seed_handles
+                .into_iter()
+                .filter_map(|h| h.join().ok())
+                .collect();
+            (rr, sr)
+        });
 
         let mut push_row = |row: &Value, fallback_prefix: &str, idx: usize, filter_kind: bool| {
             let assets = row["assetList"].as_array().cloned().unwrap_or_default();
@@ -565,6 +752,8 @@ impl XuperClient {
                     "masnew_anime" => "Anime".into(),
                     "masnew_kids" => "Infantil y Animación".into(),
                     "masnew_featured" => "Destacados".into(),
+                    "masnew_explorar" => "Explorar".into(),
+                    "masnew_free" => "Gratis".into(),
                     _ => "Catálogo".into(),
                 };
             }
@@ -594,18 +783,93 @@ impl XuperClient {
             }
         };
 
-        for (i, r) in rows.iter().enumerate() {
-            push_row(r, root_code, i, false);
-        }
-        for extra in ["masnew_kids", "masnew_anime", "masnew_featured"] {
-            if let Ok(extra_rows) = self.tree_by_code(extra) {
-                for (i, r) in extra_rows.iter().enumerate() {
-                    push_row(r, extra, i, true);
+        for (code, res) in root_results {
+            if let Ok(rows) = res {
+                let filter_kind = code != root_code;
+                for (i, r) in rows.iter().enumerate() {
+                    push_row(r, code, i, filter_kind);
                 }
             }
         }
 
-        let out = json!({"categories": categories, "items": items});
+        // Build lookup from curated category genre/year to category_id so deep portal titles join matching chips too
+        let cat_matchers: Vec<(String, Option<&'static str>, Option<String>)> = categories
+            .iter()
+            .map(|c| {
+                let cid = json_text(&c["category_id"]);
+                let cname = json_text(&c["category_name"]);
+                (
+                    cid,
+                    canonical_genre_for_label(&cname),
+                    extract_year_from_label(&cname),
+                )
+            })
+            .collect();
+
+        let mut portal_total: i64 = 0;
+        for res in seed_pages {
+            if let Ok((assets, total)) = res {
+                if total > portal_total {
+                    portal_total = total;
+                }
+                for asset in assets {
+                    if is_series_asset(&asset) != want_series {
+                        continue;
+                    }
+                    if let Some(mut mapped) = self.map_item(kind, &asset, "") {
+                        let id = json_text(&mapped["id"]);
+                        let tags_str = json_text(&mapped["tags"]);
+                        let yr_str = json_text(&mapped["year"]);
+                        let mut matched_cats = String::from("|");
+                        for (cid, g_opt, y_opt) in &cat_matchers {
+                            let g_hit = g_opt.map(|g| item_matches_genre(&tags_str, g)).unwrap_or(false);
+                            let y_hit = y_opt.as_ref().map(|y| y == &yr_str).unwrap_or(false);
+                            if g_hit || y_hit {
+                                matched_cats.push_str(cid);
+                                matched_cats.push('|');
+                            }
+                        }
+                        if let Some(&pos) = index_by_id.get(&id) {
+                            if json_text(&items[pos]["tags"]).is_empty() && !tags_str.is_empty() {
+                                items[pos]["tags"] = json!(tags_str);
+                            }
+                            if matched_cats.len() > 1 {
+                                let cur = json_text(&items[pos]["categories"]);
+                                let mut merged = if cur.is_empty() { "|".to_string() } else { cur };
+                                for part in matched_cats.split('|').filter(|s| !s.is_empty()) {
+                                    let tok = format!("|{part}|");
+                                    if !merged.contains(&tok) {
+                                        merged.push_str(part);
+                                        merged.push('|');
+                                    }
+                                }
+                                items[pos]["categories"] = json!(merged);
+                            }
+                        } else {
+                            if matched_cats.len() > 1 {
+                                mapped["categories"] = json!(matched_cats);
+                            }
+                            index_by_id.insert(id, items.len());
+                            items.push(mapped);
+                        }
+                    }
+                }
+            }
+        }
+
+        let genres: Vec<Value> = GENRE_CATALOG
+            .iter()
+            .map(|(tag, label)| json!({"id": tag, "label": label}))
+            .collect();
+
+        let out = json!({
+            "categories": categories,
+            "genres": genres,
+            "items": items,
+            "portalTotal": portal_total.max(items.len() as i64),
+            "nextCursor": 5,
+            "hasMore": portal_total > items.len() as i64
+        });
         self.catalogs.lock().unwrap().insert(
             kind.to_string(),
             CachedValue {
@@ -616,35 +880,222 @@ impl XuperClient {
         Ok(out)
     }
 
-    pub fn search(&self, query: &str, page: i64) -> Result<Value, String> {
+    /// Streams unlimited paginated pages across the entire XUPER movie/series database
+    /// (~25,000+ movies and ~15,000+ series) with optional letter, genre, or year filters.
+    pub fn browse_page(
+        &self,
+        kind: &str,
+        cursor: usize,
+        letter: &str,
+        genre: &str,
+        year: &str,
+    ) -> Result<Value, String> {
+        let want_series = kind == "series";
+        let _ = self.ensure_session();
+        let letter_trim = letter.trim().to_lowercase();
+        let genre_trim = genre.trim();
+        let year_trim = year.trim();
+
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        let mut portal_total: i64 = 0;
+
+        // Case 1: Specific letter or "#" (numbers)
+        if !letter_trim.is_empty() {
+            if letter_trim == "#" {
+                let shard_idx = cursor % BROWSE_DIGIT_SHARDS.len();
+                let page_num = (cursor / BROWSE_DIGIT_SHARDS.len()) as i64 + 1;
+                let batch_cursors: Vec<usize> = (0..3).map(|i| cursor + i).collect();
+                let results = std::thread::scope(|s| {
+                    let handles: Vec<_> = batch_cursors
+                        .iter()
+                        .map(|&c| {
+                            let val = BROWSE_DIGIT_SHARDS[c % BROWSE_DIGIT_SHARDS.len()];
+                            let pg = (c / BROWSE_DIGIT_SHARDS.len()) as i64 + 1;
+                            s.spawn(move || self.portal_search_page(kind, val, pg, 100))
+                        })
+                        .collect();
+                    handles.into_iter().filter_map(|h| h.join().ok()).collect::<Vec<_>>()
+                });
+                let mut any_non_empty = false;
+                for res in results {
+                    if let Ok((assets, total)) = res {
+                        portal_total = portal_total.max(total);
+                        if !assets.is_empty() {
+                            any_non_empty = true;
+                        }
+                        for asset in assets {
+                            if is_series_asset(&asset) != want_series {
+                                continue;
+                            }
+                            if let Some(mapped) = self.map_item(kind, &asset, "") {
+                                let id = json_text(&mapped["id"]);
+                                if !seen.insert(id) {
+                                    continue;
+                                }
+                                if !genre_trim.is_empty() && !item_matches_genre(&json_text(&mapped["tags"]), genre_trim) {
+                                    continue;
+                                }
+                                if !year_trim.is_empty() && json_text(&mapped["year"]) != year_trim {
+                                    continue;
+                                }
+                                items.push(mapped);
+                            }
+                        }
+                    }
+                }
+                let _ = (shard_idx, page_num);
+                return Ok(json!({
+                    "items": items,
+                    "nextCursor": cursor + 3,
+                    "hasMore": any_non_empty && cursor < 120,
+                    "portalTotal": portal_total
+                }));
+            } else {
+                let page_num = (cursor as i64) + 1;
+                let (assets, total) = self.portal_search_page(kind, &letter_trim, page_num, 100)?;
+                let raw_count = assets.len();
+                portal_total = total;
+                for asset in assets {
+                    if is_series_asset(&asset) != want_series {
+                        continue;
+                    }
+                    if let Some(mapped) = self.map_item(kind, &asset, "") {
+                        let id = json_text(&mapped["id"]);
+                        if !seen.insert(id) {
+                            continue;
+                        }
+                        if !genre_trim.is_empty() && !item_matches_genre(&json_text(&mapped["tags"]), genre_trim) {
+                            continue;
+                        }
+                        if !year_trim.is_empty() && json_text(&mapped["year"]) != year_trim {
+                            continue;
+                        }
+                        items.push(mapped);
+                    }
+                }
+                let has_more = raw_count >= 90 && (page_num * 100) < total;
+                return Ok(json!({
+                    "items": items,
+                    "nextCursor": cursor + 1,
+                    "hasMore": has_more,
+                    "portalTotal": portal_total
+                }));
+            }
+        }
+
+        // Case 2: Full database streaming across round-robin vowel shards (a, e, o, i, u)
+        // Fetch 3 pages in parallel per round; if filtering by genre/year and few matches, scan up to 2 rounds.
+        let filtered_mode = !genre_trim.is_empty() || !year_trim.is_empty();
+        let max_rounds = if filtered_mode { 2 } else { 1 };
+        let mut cur = cursor;
+        let mut any_raw = false;
+
+        for _ in 0..max_rounds {
+            let batch_specs: Vec<(&str, i64)> = (0..3)
+                .map(|offset| {
+                    let c = cur + offset;
+                    let shard_idx = c % BROWSE_VOWEL_SHARDS.len();
+                    let page_num = (c / BROWSE_VOWEL_SHARDS.len()) as i64 + 1;
+                    // Once shorter vowel shards pass their typical depth, redirect to the deepest shards ("a"/"e")
+                    let (val, pg) = if shard_idx == 4 && page_num > 48 {
+                        ("a", page_num + 120)
+                    } else if shard_idx == 3 && page_num > 92 {
+                        ("e", page_num + 80)
+                    } else {
+                        (BROWSE_VOWEL_SHARDS[shard_idx], page_num)
+                    };
+                    (val, pg)
+                })
+                .collect();
+            cur += 3;
+
+            let results = std::thread::scope(|s| {
+                let handles: Vec<_> = batch_specs
+                    .iter()
+                    .map(|&(val, pg)| s.spawn(move || self.portal_search_page(kind, val, pg, 100)))
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect::<Vec<_>>()
+            });
+
+            for res in results {
+                if let Ok((assets, total)) = res {
+                    portal_total = portal_total.max(total);
+                    if !assets.is_empty() {
+                        any_raw = true;
+                    }
+                    for asset in assets {
+                        if is_series_asset(&asset) != want_series {
+                            continue;
+                        }
+                        if let Some(mapped) = self.map_item(kind, &asset, "") {
+                            let id = json_text(&mapped["id"]);
+                            if !seen.insert(id) {
+                                continue;
+                            }
+                            if !genre_trim.is_empty() && !item_matches_genre(&json_text(&mapped["tags"]), genre_trim) {
+                                continue;
+                            }
+                            if !year_trim.is_empty() && json_text(&mapped["year"]) != year_trim {
+                                continue;
+                            }
+                            items.push(mapped);
+                        }
+                    }
+                }
+            }
+            if !any_raw || items.len() >= 24 {
+                break;
+            }
+        }
+
+        Ok(json!({
+            "items": items,
+            "nextCursor": cur,
+            "hasMore": any_raw && cur < 900,
+            "portalTotal": portal_total
+        }))
+    }
+
+    pub fn search(&self, query: &str, page: i64, filter: &str) -> Result<Value, String> {
         let q = query.trim();
         if q.is_empty() {
-            return Ok(json!({"items": [], "live": []}));
+            return Ok(json!({"items": [], "live": [], "total": 0, "hasMore": false}));
         }
         let norm_q = normalize_text(q);
-        // 1. Local Live TV match
-        let boot = self.bootstrap_live();
-        let live_matches: Vec<Value> = boot["items"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter(|ch| normalize_text(&json_text(&ch["name"])).contains(&norm_q))
-                    .take(40)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+        // 1. Local Live TV match (only on page 1 when filter allows live)
+        let live_matches: Vec<Value> = if page <= 1 && filter.is_empty() {
+            let boot = self.bootstrap_live();
+            boot["items"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|ch| normalize_text(&json_text(&ch["name"])).contains(&norm_q))
+                        .take(60)
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
-        // 2. Global cloud search across entire XUPER portal (v3/searchByName)
+        let portal_filter = match filter {
+            "movie" => "movie",
+            "series" | "teleplay" => "teleplay",
+            _ => "",
+        };
+
+        // 2. Global cloud search across entire XUPER portal (v3/searchByName, 100 items/page)
         let mut resp = self.call(
             "v3/searchByName",
             json!({
                 "value": q,
                 "type": "1",
                 "columnId": "",
-                "filter": "",
+                "filter": portal_filter,
                 "pageNum": page.max(1),
-                "pageSize": 50
+                "pageSize": 100
             }),
         )?;
         let mut raw_assets = extract_search_assets(&resp);
@@ -655,9 +1106,9 @@ impl XuperClient {
                     "value": q,
                     "type": "0",
                     "columnId": "",
-                    "filter": "",
+                    "filter": portal_filter,
                     "pageNum": 1,
-                    "pageSize": 50
+                    "pageSize": 100
                 }),
             ) {
                 raw_assets = extract_search_assets(&alt);
@@ -680,15 +1131,33 @@ impl XuperClient {
             }
         }
         let total = resp["totalSize"].as_i64().unwrap_or(items.len() as i64);
+        let p = page.max(1);
         Ok(json!({
             "items": items,
             "live": live_matches,
             "total": total,
-            "hasMore": items.len() >= 50
+            "page": p,
+            "hasMore": (p * 100) < total && !items.is_empty()
         }))
     }
 
     pub fn expand_category(&self, kind: &str, category_id: &str, category_name: &str, page: i64) -> Result<Value, String> {
+        let p = page.max(1) as usize;
+        let norm_name = normalize_text(category_name);
+
+        // 1. "All" / "Todos" / "Free.Movies" -> stream directly from the full XUPER database!
+        if norm_name == "all" || norm_name == "todos" || norm_name.contains("free movies") || norm_name == "gratis" {
+            return self.browse_page(kind, (p - 1) * 3, "", "", "");
+        }
+
+        // 2. Genre or Year category -> scan full XUPER database filtered by that genre/year!
+        let genre_match = canonical_genre_for_label(category_name).unwrap_or("");
+        let year_match = extract_year_from_label(category_name).unwrap_or_default();
+        if !genre_match.is_empty() || !year_match.is_empty() {
+            return self.browse_page(kind, (p - 1) * 3, "", genre_match, &year_match);
+        }
+
+        // 3. Curated brand/theme category (e.g. Marvel, Disney, Netflix, HBO) -> sub-columns + keyword search
         let want_series = kind == "series";
         let mut raw_assets = Vec::new();
         let mut seen = HashSet::new();
@@ -726,42 +1195,12 @@ impl XuperClient {
             }
         }
 
-        if category_id.bytes().all(|b| b.is_ascii_digit()) && !category_id.is_empty() {
-            if let Ok(resp) = self.call(
-                "v3/searchByName",
-                json!({
-                    "value": "",
-                    "type": "1",
-                    "columnId": category_id,
-                    "filter": "",
-                    "pageNum": page.max(1),
-                    "pageSize": 50
-                }),
-            ) {
-                for a in extract_search_assets(&resp) {
-                    if is_series_asset(&a) == want_series {
-                        let cid = first_str(&a, &["contentId", "id"]);
-                        if !cid.is_empty() && seen.insert(cid) {
-                            raw_assets.push(a);
-                        }
-                    }
-                }
-            }
-        }
-
-        if raw_assets.len() < 12 && !category_name.trim().is_empty() {
-            if let Ok(resp) = self.call(
-                "v3/searchByName",
-                json!({
-                    "value": category_name.trim(),
-                    "type": "1",
-                    "columnId": "",
-                    "filter": "",
-                    "pageNum": page.max(1),
-                    "pageSize": 40
-                }),
-            ) {
-                for a in extract_search_assets(&resp) {
+        let kw = clean_category_keyword(category_name);
+        let mut total: i64 = raw_assets.len() as i64;
+        if !kw.is_empty() {
+            if let Ok((found, tot)) = self.portal_search_page(kind, &kw, page.max(1), 100) {
+                total = total.max(tot);
+                for a in found {
                     if is_series_asset(&a) == want_series {
                         let cid = first_str(&a, &["contentId", "id"]);
                         if !cid.is_empty() && seen.insert(cid) {
@@ -778,7 +1217,8 @@ impl XuperClient {
             .collect();
         Ok(json!({
             "items": items,
-            "hasMore": items.len() >= 40
+            "portalTotal": total,
+            "hasMore": (page.max(1) * 100) < total && !items.is_empty()
         }))
     }
 
@@ -1127,4 +1567,21 @@ fn extract_search_assets(resp: &Value) -> Vec<Value> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn genre_and_year_helpers_work() {
+        assert_eq!(canonical_genre_for_label("Acción"), Some("Action"));
+        assert_eq!(canonical_genre_for_label("Ciencia Ficción"), Some("Science Fiction"));
+        assert_eq!(canonical_genre_for_label("Terror"), Some("Horror"));
+        assert!(item_matches_genre("Drama,Mystery,Thriller", "Suspenso"));
+        assert!(item_matches_genre("Animation,Musical", "Animación"));
+        assert_eq!(extract_year_from_label("2026 Peliculas teatrales"), Some("2026".to_string()));
+        assert_eq!(extract_year_from_label("2025"), Some("2025".to_string()));
+        assert_eq!(clean_category_keyword("Colección de Marvel"), "marvel");
+    }
 }

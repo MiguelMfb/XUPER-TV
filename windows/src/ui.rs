@@ -47,10 +47,17 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Segoe 
 .btn.danger{background:rgba(239,68,68,.18);border-color:var(--live);color:#ff9494}
 
 .content{flex:1;overflow-y:auto;padding:20px 24px 36px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .chip{background:var(--surf);border:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:600;padding:6px 13px;border-radius:99px;cursor:pointer;transition:.15s;white-space:nowrap}
 .chip:hover{color:#fff;border-color:rgba(255,255,255,.25)}
 .chip.active{background:var(--accent);border-color:var(--cyan);color:#fff}
+.vod-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.az-bar{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+.az-btn{background:var(--surf);border:1px solid var(--border);color:var(--muted);font-size:11px;font-weight:700;padding:4px 8px;border-radius:7px;cursor:pointer;transition:.12s;min-width:28px;text-align:center}
+.az-btn:hover{color:#fff;border-color:rgba(255,255,255,.28)}
+.az-btn.active{background:var(--accent);border-color:var(--cyan);color:#fff}
+.cat-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:6px 0 6px}
+.load-more-wrap{display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px 12px 10px}
 
 .section-head{display:flex;align-items:center;justify-content:space-between;margin:18px 0 12px}
 .section-head h2{font-size:16px;font-weight:700}
@@ -205,13 +212,16 @@ html,body{height:100%;background:var(--bg);color:var(--text);font-family:'Segoe 
 <script>
 const S = {
   tab: 'home',
-  live: { categories: [], items: [], cat: '' },
-  movie: { categories: [], items: [], cat: '', loaded: false, page: 1 },
-  series: { categories: [], items: [], cat: '', loaded: false, page: 1 },
+  live: { categories: [], items: [], cat: '', q: '', viewLimit: 240 },
+  movie: { categories: [], genres: [], items: [], cat: '', catName: '', genre: '', letter: '', q: '', loaded: false, cursor: 0, portalTotal: 0, hasMore: true, loadingMore: false, showCollections: false, letterItems: [], letterCursor: 0, letterTotal: 0, letterHasMore: false },
+  series: { categories: [], genres: [], items: [], cat: '', catName: '', genre: '', letter: '', q: '', loaded: false, cursor: 0, portalTotal: 0, hasMore: true, loadingMore: false, showCollections: false, letterItems: [], letterCursor: 0, letterTotal: 0, letterHasMore: false },
   sports: { events: [], eventCategories: [], sportsChannels: [], cat: 'ALL', sub: 'events', loaded: false, activeGroup: null, groupChannels: [] },
   favorites: [],
   history: [],
   searchQuery: '',
+  searchFilter: '',
+  searchPage: 1,
+  searchLoadingMore: false,
   searchRes: null,
   player: { ctx: null, url: '', hls: null, shaka: null, signals: [], signalIdx: 0, rotate: 0 }
 };
@@ -306,17 +316,87 @@ async function boot(){
   }
 }
 
-async function loadVod(kind, silent=false){
-  if(!silent && S.tab===kind) $('content').innerHTML = `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Cargando ${kind==='movie'?'películas':'series'} desde XUPER TV…</div></div>`;
+async function loadVod(kind, silent=false, force=false){
+  if(!silent && S.tab===kind) $('content').innerHTML = `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Cargando catálogo completo de ${kind==='movie'?'películas':'series'} desde XUPER TV…</div></div>`;
   try{
-    const data = await api(`/api/catalog?kind=${kind}`);
-    S[kind].categories = data.categories || [];
-    S[kind].items = data.items || [];
-    S[kind].loaded = true;
+    const data = await api(`/api/catalog?kind=${kind}${force?'&force=1':''}`);
+    const st = S[kind];
+    st.categories = data.categories || [];
+    st.genres = data.genres || [];
+    st.items = data.items || [];
+    st.cursor = data.nextCursor || 5;
+    st.portalTotal = data.portalTotal || st.items.length;
+    st.hasMore = data.hasMore !== false;
+    st.loaded = true;
     if(S.tab===kind || S.tab==='home') render();
   }catch(e){
     if(!silent) toast(e.message);
   }
+}
+
+function mergeVodItems(targetArr, incoming, extraCat){
+  const byId = new Map(targetArr.map((x,i)=>[x.id, i]));
+  let added = 0;
+  for(const it of incoming){
+    const idx = byId.get(it.id);
+    if(idx === undefined){
+      if(extraCat){
+        const cur = it.categories || '';
+        it.categories = cur.includes(`|${extraCat}|`) ? cur : (cur ? `${cur}${extraCat}|` : `|${extraCat}|`);
+      }
+      byId.set(it.id, targetArr.length);
+      targetArr.push(it);
+      added++;
+    } else if(extraCat){
+      const cur = targetArr[idx].categories || '';
+      if(!cur.includes(`|${extraCat}|`)){
+        targetArr[idx].categories = cur ? `${cur}${extraCat}|` : `|${extraCat}|`;
+      }
+    }
+  }
+  return added;
+}
+
+async function loadMoreVod(kind){
+  const st = S[kind];
+  if(st.loadingMore) return;
+  st.loadingMore = true;
+  if(S.tab===kind) updateLoadMoreBtn(kind);
+  try{
+    if(st.letter){
+      const url = `/api/catalog/page?kind=${kind}&cursor=${st.letterCursor}&letter=${encodeURIComponent(st.letter)}&genre=${encodeURIComponent(st.genre)}`;
+      const res = await api(url);
+      mergeVodItems(st.letterItems, res.items || [], '');
+      st.letterCursor = res.nextCursor ?? (st.letterCursor + 1);
+      st.letterTotal = Math.max(st.letterTotal, res.portalTotal || st.letterItems.length);
+      st.letterHasMore = !!res.hasMore;
+    } else if(st.cat){
+      st._catPage = (st._catPage || 1) + 1;
+      const res = await api(`/api/category?kind=${kind}&id=${encodeURIComponent(st.cat)}&name=${encodeURIComponent(st.catName||'')}&page=${st._catPage}`);
+      const added = mergeVodItems(st.items, res.items || [], st.cat);
+      st._catHasMore = !!res.hasMore && (added > 0 || (res.items||[]).length > 0);
+    } else {
+      const url = `/api/catalog/page?kind=${kind}&cursor=${st.cursor}&genre=${encodeURIComponent(st.genre)}`;
+      const res = await api(url);
+      mergeVodItems(st.items, res.items || [], '');
+      st.cursor = res.nextCursor ?? (st.cursor + 3);
+      if(res.portalTotal) st.portalTotal = Math.max(st.portalTotal, res.portalTotal);
+      st.hasMore = !!res.hasMore;
+    }
+  }catch(e){
+    toast(e.message);
+  }finally{
+    st.loadingMore = false;
+    if(S.tab===kind) render();
+  }
+}
+
+function updateLoadMoreBtn(kind){
+  const btn = $('vodLoadMoreBtn');
+  if(!btn) return;
+  const st = S[kind];
+  btn.disabled = st.loadingMore;
+  btn.innerHTML = st.loadingMore ? '<span class="loader"></span> Cargando más títulos de XUPER…' : '⬇ Cargar más títulos';
 }
 
 async function refreshLive(){
@@ -396,13 +476,39 @@ setInterval(()=>{
   }
 }, 1000);
 
-async function runSearch(q){
-  $('content').innerHTML = `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Buscando "${esc(q)}" en XUPER TV…</div></div>`;
+async function runSearch(q, filter=''){
+  S.searchQuery = q;
+  S.searchFilter = filter;
+  S.searchPage = 1;
+  S.searchLoadingMore = false;
+  $('content').innerHTML = `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Buscando "${esc(q)}" en todo XUPER TV…</div></div>`;
   try{
-    S.searchRes = await api(`/api/search?q=${encodeURIComponent(q)}&page=1`);
+    S.searchRes = await api(`/api/search?q=${encodeURIComponent(q)}&page=1&filter=${encodeURIComponent(filter)}`);
     render();
   }catch(e){
     $('content').innerHTML = `<div class="empty">Error en búsqueda: ${esc(e.message)}</div>`;
+  }
+}
+
+async function loadMoreSearch(){
+  if(S.searchLoadingMore || !S.searchRes || !S.searchRes.hasMore) return;
+  S.searchLoadingMore = true;
+  render();
+  try{
+    const nextPage = (S.searchPage || 1) + 1;
+    const res = await api(`/api/search?q=${encodeURIComponent(S.searchQuery)}&page=${nextPage}&filter=${encodeURIComponent(S.searchFilter)}`);
+    S.searchPage = nextPage;
+    const existing = new Set((S.searchRes.items||[]).map(x=>x.id));
+    for(const it of (res.items||[])){
+      if(!existing.has(it.id)) S.searchRes.items.push(it);
+    }
+    S.searchRes.total = Math.max(S.searchRes.total || 0, res.total || 0);
+    S.searchRes.hasMore = !!res.hasMore;
+  }catch(e){
+    toast(e.message);
+  }finally{
+    S.searchLoadingMore = false;
+    render();
   }
 }
 
@@ -602,7 +708,8 @@ function renderLive(el){
   let list = S.live.items;
   if(S.live.cat) list = list.filter(x=>x.category===S.live.cat);
   if(q) list = list.filter(x=>(x.name||'').toLowerCase().includes(q));
-  const shown = list.slice(0, 180);
+  const limit = S.live.viewLimit || 240;
+  const shown = list.slice(0, limit);
 
   el.innerHTML = `<div style="display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
     <div class="search-box" style="margin:0;width:300px">
@@ -613,16 +720,17 @@ function renderLive(el){
     <span style="font-size:12px;color:var(--muted);margin-left:auto">Mostrando ${shown.length} de ${list.length} canales</span>
   </div>
   ${S.live.categories.length > 1 ? `<div class="chips">
-    <button class="chip ${!S.live.cat?'active':''}" onclick="S.live.cat='';render()">Todos</button>
-    ${S.live.categories.slice(0,25).map(c=>`<button class="chip ${S.live.cat===c.category_id?'active':''}" onclick="S.live.cat='${esc(c.category_id)}';render()">${esc(c.category_name)}</button>`).join('')}
+    <button class="chip ${!S.live.cat?'active':''}" onclick="S.live.cat='';S.live.viewLimit=240;render()">Todos</button>
+    ${S.live.categories.slice(0,25).map(c=>`<button class="chip ${S.live.cat===c.category_id?'active':''}" onclick="S.live.cat='${esc(c.category_id)}';S.live.viewLimit=240;render()">${esc(c.category_name)}</button>`).join('')}
   </div>`:''}
-  <div class="grid-live">${shown.map(liveCard).join('')}</div>`;
+  <div class="grid-live">${shown.map(liveCard).join('')}</div>
+  ${list.length > shown.length ? `<div class="load-more-wrap"><button class="btn primary" onclick="S.live.viewLimit+=240;render()">⬇ Mostrar más canales (${list.length - shown.length} restantes)</button></div>` : ''}`;
 
   const inp = $('liveFilter');
   if(inp){
     inp.focus();
     inp.setSelectionRange(inp.value.length, inp.value.length);
-    inp.oninput = () => { S.live.q = inp.value; render(); };
+    inp.oninput = () => { S.live.q = inp.value; S.live.viewLimit = 240; render(); };
   }
 }
 
@@ -643,42 +751,212 @@ function vodCard(item){
   </div>`;
 }
 
+function vodItemMatchesGenre(item, genre){
+  if(!genre) return true;
+  const t = (item.tags || '').toLowerCase();
+  const g = genre.toLowerCase();
+  if(t.includes(g)) return true;
+  if(g === 'science fiction' && (t.includes('sci') || t.includes('ficc'))) return true;
+  return false;
+}
+
 function renderVod(el, kind){
   const st = S[kind];
+  const labelPlural = kind === 'series' ? 'series' : 'películas';
   if(!st.loaded){
-    el.innerHTML = `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Cargando catálogo…</div></div>`;
+    el.innerHTML = `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Cargando catálogo completo de ${labelPlural}…</div></div>`;
     return;
   }
-  let list = st.items;
-  if(st.cat){
+
+  let list = st.letter ? st.letterItems : st.items;
+  if(!st.letter && st.cat){
     const tag = `|${st.cat}|`;
     list = list.filter(x => x.category===st.cat || (x.categories||'').includes(tag));
   }
-  el.innerHTML = `<div class="chips">
-    <button class="chip ${!st.cat?'active':''}" onclick="S['${kind}'].cat='';render()">Todos (${st.items.length})</button>
-    ${st.categories.map(c=>`<button class="chip ${st.cat===c.category_id?'active':''}" onclick="selectVodCat('${kind}','${esc(c.category_id)}','${esc(c.category_name)}')">${esc(c.category_name)}</button>`).join('')}
+  if(st.genre){
+    list = list.filter(x => vodItemMatchesGenre(x, st.genre));
+  }
+  const q = (st.q || '').trim().toLowerCase();
+  if(q){
+    list = list.filter(x => (x.name||'').toLowerCase().includes(q) || (x.tags||'').toLowerCase().includes(q) || (x.year||'').includes(q));
+  }
+
+  const canLoadMore = st.letter
+    ? st.letterHasMore
+    : st.cat
+    ? (st._catHasMore !== false)
+    : st.hasMore;
+  const totalHint = st.letter
+    ? (st.letterTotal || list.length)
+    : Math.max(st.portalTotal || 0, st.items.length);
+
+  const letters = ['','A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','#'];
+  const hasFilters = !!(st.cat || st.genre || st.letter || st.q);
+
+  el.innerHTML = `
+  <div class="vod-toolbar">
+    <div class="search-box" style="margin:0;width:330px">
+      <span>🔎</span>
+      <input id="vodQuickFilter" value="${esc(st.q||'')}" placeholder="Filtrar ${labelPlural} o pulsa Enter para buscar en todo XUPER…"/>
+    </div>
+    <button class="btn" onclick="S['${kind}'].showCollections=!S['${kind}'].showCollections;render()">${st.showCollections?'▲ Ocultar colecciones':'📂 Colecciones XUPER ('+st.categories.length+')'}</button>
+    ${hasFilters ? `<button class="btn" onclick="resetVodFilters('${kind}')">✕ Limpiar filtros</button>` : ''}
+    <span style="font-size:12px;color:var(--muted);margin-left:auto">
+      <b>${list.length.toLocaleString()}</b> mostradas · <b style="color:var(--cyan)">${totalHint.toLocaleString()}+</b> ${labelPlural} en XUPER TV
+    </span>
   </div>
-  ${list.length ? `<div class="grid">${list.slice(0,240).map(vodCard).join('')}</div>` : `<div class="empty">Sin títulos en esta categoría.</div>`}`;
+
+  <div class="az-bar">
+    ${letters.map(l => {
+      const val = l.toLowerCase();
+      const active = (st.letter || '') === val;
+      return `<button class="az-btn ${active?'active':''}" onclick="selectVodLetter('${kind}','${val}')">${l || 'Todas'}</button>`;
+    }).join('')}
+  </div>
+
+  <div class="chips">
+    <button class="chip ${!st.genre && !st.cat?'active':''}" onclick="selectVodGenre('${kind}','')">🎬 Todos los géneros</button>
+    ${(st.genres||[]).map(g=>`<button class="chip ${st.genre===g.id?'active':''}" onclick="selectVodGenre('${kind}','${esc(g.id)}')">${esc(g.label)}</button>`).join('')}
+  </div>
+
+  ${st.showCollections ? `<div class="cat-label">Colecciones y plataformas de XUPER TV</div>
+  <div class="chips">
+    <button class="chip ${!st.cat?'active':''}" onclick="S['${kind}'].cat='';S['${kind}'].catName='';render()">Todas</button>
+    ${st.categories.map(c=>`<button class="chip ${st.cat===c.category_id?'active':''}" onclick="selectVodCat('${kind}','${esc(c.category_id)}','${esc(c.category_name)}')">${esc(c.category_name)}</button>`).join('')}
+  </div>` : ''}
+
+  ${list.length
+    ? `<div class="grid">${list.map(vodCard).join('')}</div>`
+    : st.loadingMore
+      ? `<div class="empty"><span class="loader"></span><div style="margin-top:10px">Cargando ${labelPlural} desde XUPER TV…</div></div>`
+      : `<div class="empty">No hay títulos cargados con este filtro todavía.${canLoadMore ? ' Pulsa «Cargar más» o presiona Enter arriba para buscar directamente en toda la base de XUPER TV.' : ''}</div>`}
+
+  <div class="load-more-wrap">
+    ${canLoadMore
+      ? `<button class="btn primary" id="vodLoadMoreBtn" onclick="loadMoreVod('${kind}')" ${st.loadingMore?'disabled':''}>
+          ${st.loadingMore ? '<span class="loader"></span> Cargando más títulos de XUPER…' : `⬇ Cargar más ${labelPlural} desde XUPER TV`}
+        </button>
+        <span style="font-size:11px;color:var(--muted)">Desplázate hasta abajo para cargar automáticamente más páginas del catálogo completo</span>`
+      : `<span style="font-size:12px;color:var(--muted)">Has llegado al final de esta selección (${list.length.toLocaleString()} títulos).</span>`}
+  </div>`;
+
+  const inp = $('vodQuickFilter');
+  if(inp){
+    inp.oninput = () => { st.q = inp.value; renderVodGridOnly(kind); };
+    inp.onkeydown = e => {
+      if(e.key === 'Enter'){
+        const val = inp.value.trim();
+        if(!val) return;
+        S.tab = 'search';
+        document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab==='search'));
+        $('pageTitle').textContent = `Buscar ${labelPlural}: "${val}"`;
+        runSearch(val, kind);
+      }
+    };
+  }
+}
+
+function renderVodGridOnly(kind){
+  const st = S[kind];
+  const grid = document.querySelector('#content .grid');
+  if(!grid){ render(); return; }
+  let list = st.letter ? st.letterItems : st.items;
+  if(!st.letter && st.cat){
+    const tag = `|${st.cat}|`;
+    list = list.filter(x => x.category===st.cat || (x.categories||'').includes(tag));
+  }
+  if(st.genre){
+    list = list.filter(x => vodItemMatchesGenre(x, st.genre));
+  }
+  const q = (st.q || '').trim().toLowerCase();
+  if(q){
+    list = list.filter(x => (x.name||'').toLowerCase().includes(q) || (x.tags||'').toLowerCase().includes(q) || (x.year||'').includes(q));
+  }
+  grid.innerHTML = list.map(vodCard).join('');
+}
+
+function resetVodFilters(kind){
+  const st = S[kind];
+  st.cat = ''; st.catName = ''; st.genre = ''; st.letter = ''; st.q = '';
+  st.letterItems = []; st.letterCursor = 0; st.letterHasMore = false;
+  render();
+}
+
+async function selectVodLetter(kind, letter){
+  const st = S[kind];
+  st.letter = letter;
+  st.cat = '';
+  st.catName = '';
+  st.letterItems = [];
+  st.letterCursor = 0;
+  st.letterTotal = 0;
+  st.letterHasMore = !!letter;
+  if(!letter){
+    render();
+    return;
+  }
+  st.loadingMore = true;
+  render();
+  try{
+    const res = await api(`/api/catalog/page?kind=${kind}&cursor=0&letter=${encodeURIComponent(letter)}&genre=${encodeURIComponent(st.genre)}`);
+    st.letterItems = res.items || [];
+    st.letterCursor = res.nextCursor ?? 1;
+    st.letterTotal = res.portalTotal || st.letterItems.length;
+    st.letterHasMore = !!res.hasMore;
+  }catch(e){
+    toast(e.message);
+  }finally{
+    st.loadingMore = false;
+    if(S.tab===kind) render();
+  }
+}
+
+async function selectVodGenre(kind, genre){
+  const st = S[kind];
+  st.genre = genre;
+  st.cat = '';
+  st.catName = '';
+  if(st.letter){
+    await selectVodLetter(kind, st.letter);
+    return;
+  }
+  render();
+  if(genre){
+    const currentCount = st.items.filter(x => vodItemMatchesGenre(x, genre)).length;
+    if(currentCount < 48 && st.hasMore && !st.loadingMore){
+      await loadMoreVod(kind);
+    }
+  }
 }
 
 async function selectVodCat(kind, id, name){
-  S[kind].cat = id;
+  const st = S[kind];
+  st.cat = id;
+  st.catName = name;
+  st.genre = '';
+  st.letter = '';
+  st._catPage = 1;
+  st._catHasMore = true;
   render();
   try{
     const res = await api(`/api/category?kind=${kind}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}&page=1`);
-    const incoming = res.items || [];
-    if(incoming.length){
-      const existing = new Set(S[kind].items.map(x=>x.id));
-      for(const it of incoming){
-        if(!existing.has(it.id)){
-          it.categories = `|${id}|`;
-          S[kind].items.push(it);
-        }
-      }
-      if(S.tab===kind) render();
-    }
+    mergeVodItems(st.items, res.items || [], id);
+    st._catHasMore = !!res.hasMore;
+    if(S.tab===kind) render();
   }catch(_){}
 }
+
+// Infinite scroll: automatically fetch next XUPER catalog page near bottom
+$('content').addEventListener('scroll', () => {
+  if(S.tab !== 'movie' && S.tab !== 'series') return;
+  const el = $('content');
+  if(el.scrollTop + el.clientHeight >= el.scrollHeight - 480){
+    const st = S[S.tab];
+    if(!st.loaded || st.loadingMore || st.q) return;
+    const canMore = st.letter ? st.letterHasMore : st.cat ? (st._catHasMore !== false) : st.hasMore;
+    if(canMore) loadMoreVod(S.tab);
+  }
+});
 
 function renderFavorites(el){
   let html = '';
@@ -702,20 +980,28 @@ function renderFavorites(el){
 
 function renderSearch(el){
   if(!S.searchRes){
-    el.innerHTML = `<div class="empty">Escribe arriba y pulsa Enter para buscar en todo el catálogo global de XUPER TV (miles de películas, series y canales en vivo).</div>`;
+    el.innerHTML = `<div class="empty">Escribe arriba y pulsa Enter para buscar en todo el catálogo global de XUPER TV (+25,000 películas, +15,000 series y canales en vivo).</div>`;
     return;
   }
   const live = S.searchRes.live || [];
   const items = S.searchRes.items || [];
-  let html = '';
+  const total = Math.max(S.searchRes.total || 0, items.length);
+  let html = `<div class="chips">
+    <button class="chip ${S.searchFilter===''?'active':''}" onclick="runSearch(S.searchQuery,'')">Todos</button>
+    <button class="chip ${S.searchFilter==='movie'?'active':''}" onclick="runSearch(S.searchQuery,'movie')">🎬 Solo películas</button>
+    <button class="chip ${S.searchFilter==='series'?'active':''}" onclick="runSearch(S.searchQuery,'series')">🎞️ Solo series</button>
+  </div>`;
   if(live.length){
     html += `<div class="section-head"><h2>TV en vivo (${live.length})</h2></div><div class="grid-live">${live.map(liveCard).join('')}</div>`;
   }
   if(items.length){
-    html += `<div class="section-head"><h2>Películas y Series (${items.length})</h2></div><div class="grid">${items.map(vodCard).join('')}</div>`;
+    html += `<div class="section-head"><h2>Películas y Series</h2><span>Mostrando ${items.length.toLocaleString()} de ${total.toLocaleString()} resultados en XUPER</span></div><div class="grid">${items.map(vodCard).join('')}</div>`;
+  }
+  if(S.searchRes.hasMore){
+    html += `<div class="load-more-wrap"><button class="btn primary" onclick="loadMoreSearch()" ${S.searchLoadingMore?'disabled':''}>${S.searchLoadingMore?'<span class="loader"></span> Cargando más resultados…':'⬇ Cargar más resultados (+100)'}</button></div>`;
   }
   if(!live.length && !items.length){
-    html = `<div class="empty">No se encontraron resultados para "${esc(S.searchQuery)}".</div>`;
+    html += `<div class="empty">No se encontraron resultados para "${esc(S.searchQuery)}".</div>`;
   }
   el.innerHTML = html;
 }

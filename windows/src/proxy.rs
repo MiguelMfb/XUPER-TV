@@ -155,6 +155,14 @@ impl LocalServer {
                 let force = params.get("force").map(String::as_str) == Some("1");
                 self.portal.load_catalog(kind, force)
             }
+            (&Method::Get, "/api/catalog/page") => {
+                let kind = params.get("kind").map(String::as_str).unwrap_or("movie");
+                let cursor = params.get("cursor").and_then(|s| s.parse().ok()).unwrap_or(0);
+                let letter = params.get("letter").map(String::as_str).unwrap_or("");
+                let genre = params.get("genre").map(String::as_str).unwrap_or("");
+                let year = params.get("year").map(String::as_str).unwrap_or("");
+                self.portal.browse_page(kind, cursor, letter, genre, year)
+            }
             (&Method::Get, "/api/category") => {
                 let kind = params.get("kind").map(String::as_str).unwrap_or("movie");
                 let id = params.get("id").map(String::as_str).unwrap_or("");
@@ -165,7 +173,8 @@ impl LocalServer {
             (&Method::Get, "/api/search") => {
                 let q = params.get("q").map(String::as_str).unwrap_or("");
                 let page = params.get("page").and_then(|s| s.parse().ok()).unwrap_or(1);
-                self.portal.search(q, page)
+                let filter = params.get("filter").map(String::as_str).unwrap_or("");
+                self.portal.search(q, page, filter)
             }
             (&Method::Get, "/api/detail") => {
                 let kind = params.get("kind").map(String::as_str).unwrap_or("movie");
@@ -617,12 +626,35 @@ mod tests {
         println!("PORTAL_PING={}", ping);
         assert_eq!(ping["ok"], true);
 
-        // 3. Real Movies catalog
+        // 3. Real Movies catalog (unlocked: curated + parallel initial pages + 23,000+ portalTotal)
         let movies = get_json(&format!("{base}/api/catalog?kind=movie"));
         let mcount = movies["data"]["items"].as_array().map(|a| a.len()).unwrap_or(0);
-        println!("MOVIES_COUNT={mcount}");
+        let ptotal = movies["data"]["portalTotal"].as_i64().unwrap_or(0);
+        let has_more = movies["data"]["hasMore"].as_bool().unwrap_or(false);
+        println!("MOVIES_COUNT={mcount} PORTAL_TOTAL={ptotal} HAS_MORE={has_more}");
         assert_eq!(movies["ok"], true);
-        assert!(mcount > 10);
+        assert!(mcount > 500, "expected >500 initial movies, got {mcount}");
+        assert!(ptotal > 15000, "expected >15000 total movies in portal, got {ptotal}");
+        assert!(has_more);
+
+        // 3b. Paginated full movie stream (/api/catalog/page) + letter + genre
+        let page2 = get_json(&format!("{base}/api/catalog/page?kind=movie&cursor=5"));
+        let p2_count = page2["data"]["items"].as_array().map(|a| a.len()).unwrap_or(0);
+        println!("MOVIES_PAGE2_COUNT={p2_count} NEXT_CURSOR={}", page2["data"]["nextCursor"]);
+        assert_eq!(page2["ok"], true);
+        assert!(p2_count >= 100, "expected >=100 movies on page2, got {p2_count}");
+
+        let letter_m = get_json(&format!("{base}/api/catalog/page?kind=movie&cursor=0&letter=m"));
+        let lm_count = letter_m["data"]["items"].as_array().map(|a| a.len()).unwrap_or(0);
+        println!("MOVIES_LETTER_M={lm_count} TOTAL={}", letter_m["data"]["portalTotal"]);
+        assert_eq!(letter_m["ok"], true);
+        assert!(lm_count >= 50);
+
+        let horror = get_json(&format!("{base}/api/catalog/page?kind=movie&cursor=0&genre=Horror"));
+        let h_count = horror["data"]["items"].as_array().map(|a| a.len()).unwrap_or(0);
+        println!("MOVIES_GENRE_HORROR={h_count}");
+        assert_eq!(horror["ok"], true);
+        assert!(h_count >= 10);
 
         // 4. Real Live TV stream authorization + local proxy HLS rewrite
         let first_id = live_items[0]["id"].as_str().unwrap();
