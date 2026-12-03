@@ -16,3 +16,5 @@ password.txt
 *.iml
 .DS_Store
 verification/
+macos/target/
+macos/dist/
