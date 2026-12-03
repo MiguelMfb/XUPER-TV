@@ -799,7 +799,7 @@ constructor(val host: MainActivity, private val bridge: ((String, JSONObject) ->
     }
 
     suspend fun expandCategory(kind: String, categoryId: String, categoryName: String, page: Int = 1): GlobalSearchPage {
-        if (categoryId.isBlank() || kind == "live" || guestMode || freeSession || bridge != null) {
+        if (kind == "live" || guestMode || freeSession || bridge != null) {
             return GlobalSearchPage(emptyList(), hasMore = false, fromPortal = false)
         }
         return try {

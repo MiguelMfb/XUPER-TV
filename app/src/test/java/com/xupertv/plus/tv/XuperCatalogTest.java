@@ -61,4 +61,54 @@ public class XuperCatalogTest {
         assertEquals(2,result.length());assertEquals(java.util.Arrays.asList(1,2),published);assertFalse(catalog.liveComplete);
         assertEquals("Canal 3",result.getJSONObject(1).getString("name"));
     }
+    @Test public void movieCatalogHydratesFullVodIndexAndExpandsAllAndGenres()throws Exception {
+        java.util.List<String> searchCalls=new java.util.ArrayList<>();
+        XuperCatalog catalog=new XuperCatalog(portal((path,body)->{
+            if(path.equals("getNextColumns")){
+                String code=body.optString("columnCode");
+                if(code.equals("masnew_movies")){
+                    return new JSONObject().put("recommendList",new JSONArray()
+                        .put(new JSONObject().put("columnId","10").put("name","Acción").put("assetList",new JSONArray()
+                            .put(new JSONObject().put("contentId","MOV_SHELF_1").put("name","Shelf Movie").put("programType","movie")))));
+                }
+                if(code.equals("masnew_free")){
+                    return new JSONObject().put("recommendList",new JSONArray()
+                        .put(new JSONObject().put("columnId","11").put("name","Gratis").put("assetList",new JSONArray()
+                            .put(new JSONObject().put("contentId","MOV_FREE_1").put("name","Free Movie").put("programType","movie")))));
+                }
+                return new JSONObject().put("recommendList",new JSONArray());
+            }
+            if(path.equals("v3/searchByName")){
+                String val=body.optString("value");
+                String flt=body.optString("filter");
+                int p=body.optInt("pageNum");
+                searchCalls.add(val+":"+flt+":p"+p);
+                assertFalse("v3/searchByName must never send empty value on XUPER portal",val.isEmpty());
+                JSONArray items=new JSONArray();
+                if(p==1){
+                    items.put(new JSONObject().put("contentId","MOV_SHARD_"+val+"_1").put("name","Action "+val).put("programType","movie").put("tags","Action, Thriller"));
+                    items.put(new JSONObject().put("contentId","MOV_SHARD_"+val+"_2").put("name","Comedy "+val).put("programType","movie").put("tags","Comedy"));
+                }else{
+                    items.put(new JSONObject().put("contentId","MOV_DEEP_"+val+"_p"+p).put("name","Deep "+val+" "+p).put("programType","movie").put("tags","Drama"));
+                }
+                return new JSONObject().put("totalSize",23447).put("searchItemList",new JSONArray().put(new JSONObject().put("itemList",items)));
+            }
+            return new JSONObject();
+        }),Files.createTempDirectory("xuper-full-vod").toFile());
+
+        JSONArray initial=catalog.list("movie",null,false);
+        assertTrue("Initial movie catalog should hydrate shelf + extra roots + search shards",initial.length()>=12);
+
+        JSONObject allPage1=catalog.expandCategory("movie","","Todas",1);
+        assertTrue("Todas expansion should report more pages from full index",allPage1.getBoolean("hasMore"));
+        assertEquals(1,allPage1.getJSONArray("items").length());
+        assertEquals("Deep a 2",allPage1.getJSONArray("items").getJSONObject(0).getString("name"));
+
+        JSONObject genrePage1=catalog.expandCategory("movie","10","Acción",1);
+        assertTrue("Genre expansion should report more pages",genrePage1.getBoolean("hasMore"));
+        assertEquals(1,genrePage1.getJSONArray("items").length());
+        assertEquals("Action a",genrePage1.getJSONArray("items").getJSONObject(0).getString("name"));
+        assertTrue(searchCalls.contains("a:movie:p1"));
+        assertTrue(searchCalls.contains("a:movie:p2"));
+    }
 }

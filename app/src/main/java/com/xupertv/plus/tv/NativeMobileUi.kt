@@ -1005,19 +1005,71 @@ private fun MobileCatalogView(c: NativeTvController, kind: String) {
     var pageFailure by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(true) }
     var offset by remember { mutableIntStateOf(0) }
+    var catPortalLoading by remember { mutableStateOf(false) }
+    var catPortalHasMore by remember { mutableStateOf(false) }
+    var catPortalPage by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var catExpandJob by remember { mutableStateOf<Job?>(null) }
     var token by remember { mutableIntStateOf(0) }
+
+    val activeCategoryName =
+        remember(category, categoryList) {
+            if (category.isEmpty()) "Todas"
+            else categoryList.find { it.optString("category_id") == category }?.optString("category_name").orEmpty().ifBlank { "Categoría" }
+        }
+
+    fun mergeUnique(base: List<TvItem>, extra: List<TvItem>): List<TvItem> {
+        val seenKeys = HashSet<String>(base.size + extra.size)
+        val seenSeries = HashSet<String>(base.size + extra.size)
+        val out = ArrayList<TvItem>(base.size + extra.size)
+        for (it in base + extra) {
+            if (!seenKeys.add(it.key)) continue
+            if (it.kind == "series") {
+                val cleanKey = SeriesSeasonGrouping.parse(it.name).key
+                if (cleanKey.isNotEmpty() && !seenSeries.add(cleanKey)) continue
+            }
+            out.add(it)
+        }
+        return out
+    }
+
+    fun expandCategoryPortal(pageToLoad: Int) {
+        if (kind == "live" || query.isNotEmpty() || catPortalLoading) return
+        val myToken = token
+        catPortalLoading = true
+        catExpandJob?.cancel()
+        catExpandJob =
+            scope.launch {
+                try {
+                    val expanded = c.expandCategory(kind, category, activeCategoryName, page = pageToLoad)
+                    if (myToken != token) return@launch
+                    if (expanded.items.isNotEmpty()) {
+                        itemsList = mergeUnique(itemsList, expanded.items)
+                    }
+                    catPortalPage = pageToLoad
+                    catPortalHasMore = expanded.hasMore
+                } catch (e: CancellationException) {
+                    throw e
+                } finally {
+                    if (myToken == token) catPortalLoading = false
+                }
+            }
+    }
 
     fun fetchPage(reset: Boolean) {
         if (reset) {
             activeJob?.cancel()
+            catExpandJob?.cancel()
             token++
             itemsList = emptyList()
             offset = 0
             more = true
             pageFailure = false
             loading = false
+            catPortalLoading = false
+            catPortalHasMore = false
+            catPortalPage = 0
         }
         if (loading || (!reset && !more)) return
         val myToken = token
@@ -1027,19 +1079,18 @@ private fun MobileCatalogView(c: NativeTvController, kind: String) {
                 try {
                     val page = c.catalogPage(kind, category, query, if (reset) 0 else offset, filters = filters)
                     if (myToken != token) return@launch
-                    val merged =
-                        if (reset) page.items.distinctBy { it.key }
-                        else {
-                            val seen = HashSet<String>(itemsList.size + page.items.size)
-                            val out = ArrayList<TvItem>(itemsList.size + page.items.size)
-                            for (it in itemsList) if (seen.add(it.key)) out.add(it)
-                            for (it in page.items) if (seen.add(it.key)) out.add(it)
-                            out
-                        }
-                    itemsList = merged
+                    itemsList = if (reset) mergeUnique(emptyList(), page.items) else mergeUnique(itemsList, page.items)
                     offset = page.nextOffset
                     more = page.more
                     pageFailure = false
+                    if (reset && kind != "live" && query.isEmpty()) {
+                        if (category.isNotEmpty() || !page.more) {
+                            expandCategoryPortal(1)
+                        } else {
+                            catPortalPage = 0
+                            catPortalHasMore = true
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -1064,8 +1115,12 @@ private fun MobileCatalogView(c: NativeTvController, kind: String) {
     LaunchedEffect(gridState, kind, query, category, filters) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .collect { last ->
-                if (last >= 0 && itemsList.isNotEmpty() && last >= itemsList.size - 16 && more && !loading) {
-                    fetchPage(reset = false)
+                if (last >= 0 && itemsList.isNotEmpty() && last >= itemsList.size - 16) {
+                    if (more && !loading) {
+                        fetchPage(reset = false)
+                    } else if (!more && !loading && kind != "live" && query.isEmpty() && catPortalHasMore && !catPortalLoading) {
+                        expandCategoryPortal(catPortalPage + 1)
+                    }
                 }
             }
     }
@@ -1128,10 +1183,34 @@ private fun MobileCatalogView(c: NativeTvController, kind: String) {
             items(itemsList, key = { it.key }) { item ->
                 MobileTile(c, item, fillWidth = true)
             }
-            if (loading) {
+            if (loading || catPortalLoading) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "mc-loading") {
-                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(22.dp), color = XuperColors.AccentGlow, strokeWidth = 2.5.dp)
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = XuperColors.AccentGlow, strokeWidth = 2.5.dp)
+                        if (catPortalLoading && itemsList.isNotEmpty()) {
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                if (category.isEmpty()) "Cargando más del catálogo…" else "Cargando más de $activeCategoryName…",
+                                color = XuperColors.TextSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            if (catPortalHasMore && !catPortalLoading && !loading && !more && query.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "mc-portal-more") {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        MobileAction(
+                            if (category.isEmpty()) "Cargar más del catálogo completo" else "Cargar más de $activeCategoryName",
+                            selected = true,
+                        ) {
+                            expandCategoryPortal(catPortalPage + 1)
+                        }
                     }
                 }
             }

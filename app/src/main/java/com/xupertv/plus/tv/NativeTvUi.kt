@@ -2226,14 +2226,21 @@ private fun CatalogView(c: NativeTvController, kind: String, searchMode: Boolean
     }
 
     fun expandCategoryPortal(pageToLoad: Int) {
-        if (category.isEmpty() || kind == "live" || catPortalLoading) return
+        if (kind == "live" || searchMode || query.isNotEmpty() || catPortalLoading) return
         val myToken = requestToken
+        val expandLabel =
+            when {
+                category.isNotEmpty() -> activeCategoryName
+                genre.isNotEmpty() -> genre
+                year > 0 -> year.toString()
+                else -> "Todas"
+            }
         catPortalLoading = true
         catExpandJob?.cancel()
         catExpandJob =
             pageScope.launch {
                 try {
-                    val expanded = c.expandCategory(kind, category, activeCategoryName, page = pageToLoad)
+                    val expanded = c.expandCategory(kind, category, expandLabel, page = pageToLoad)
                     if (myToken != requestToken) return@launch
                     if (expanded.items.isNotEmpty()) {
                         itemsList = mergeCatalogUnique(itemsList, expanded.items)
@@ -2260,7 +2267,7 @@ private fun CatalogView(c: NativeTvController, kind: String, searchMode: Boolean
             loading = false
             catPortalLoading = false
             catPortalHasMore = false
-            catPortalPage = 1
+            catPortalPage = 0
         }
         if (loading || (!reset && !more)) return
         val myToken = requestToken
@@ -2274,9 +2281,14 @@ private fun CatalogView(c: NativeTvController, kind: String, searchMode: Boolean
                     offset = page.nextOffset
                     more = page.more
                     pageFailure = false
-                    // When browsing a specific category, also pull full portal titles for that category!
-                    if (reset && !searchMode && category.isNotEmpty() && query.isEmpty()) {
-                        expandCategoryPortal(1)
+                    // Unlock full XUPER portal pagination for both specific categories and "Todas".
+                    if (reset && !searchMode && kind != "live" && query.isEmpty()) {
+                        if (category.isNotEmpty() || genre.isNotEmpty() || year > 0 || !page.more) {
+                            expandCategoryPortal(1)
+                        } else {
+                            catPortalPage = 0
+                            catPortalHasMore = true
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -2303,8 +2315,12 @@ private fun CatalogView(c: NativeTvController, kind: String, searchMode: Boolean
     LaunchedEffect(gridState, kind, query, category, filters) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .collect { last ->
-                if (last >= 0 && itemsList.isNotEmpty() && last >= itemsList.size - 16 && more && !loading) {
-                    fetchPage(reset = false)
+                if (last >= 0 && itemsList.isNotEmpty() && last >= itemsList.size - 16) {
+                    if (more && !loading) {
+                        fetchPage(reset = false)
+                    } else if (!more && !loading && !searchMode && kind != "live" && query.isEmpty() && catPortalHasMore && !catPortalLoading) {
+                        expandCategoryPortal(catPortalPage + 1)
+                    }
                 }
             }
     }
@@ -2578,10 +2594,13 @@ private fun CatalogView(c: NativeTvController, kind: String, searchMode: Boolean
                             }
                         }
                     }
-                    if (catPortalHasMore && !catPortalLoading && !loading && category.isNotEmpty()) {
+                    if (catPortalHasMore && !catPortalLoading && !loading && !more && !searchMode && kind != "live" && query.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "cat-portal-more") {
                             Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                TvAction("Cargar más de $activeCategoryName", primary = true) {
+                                TvAction(
+                                    if (category.isEmpty()) "Cargar más del catálogo completo" else "Cargar más de $activeCategoryName",
+                                    primary = true,
+                                ) {
                                     expandCategoryPortal(catPortalPage + 1)
                                 }
                             }

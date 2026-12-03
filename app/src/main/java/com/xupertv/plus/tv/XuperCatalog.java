@@ -432,7 +432,9 @@ final class XuperCatalog {
      */
     JSONObject expandCategory(String kind,String categoryId,String categoryName,int pageNum)throws Exception{
         int page=Math.max(1,pageNum);
-        String cacheKey="cat:"+kind+":"+categoryId+":"+categoryName.toLowerCase(Locale.ROOT)+":p"+page;
+        String safeCatId=categoryId==null?"":categoryId.trim();
+        String safeCatName=categoryName==null?"":categoryName.trim();
+        String cacheKey="cat:"+kind+":"+safeCatId+":"+safeCatName.toLowerCase(Locale.ROOT)+":p"+page;
         synchronized(searchCache){
             SearchCacheEntry hit=searchCache.get(cacheKey);
             if(hit!=null&&(System.currentTimeMillis()-hit.at)<SEARCH_TTL_MS){
@@ -445,7 +447,7 @@ final class XuperCatalog {
         portal.beginForeground();
         try{
             // 1. If the category has its own columnCode, query its sub-columns directly!
-            String colCode=categoryColumnCodes.get(categoryId);
+            String colCode=safeCatId.isEmpty()?null:categoryColumnCodes.get(safeCatId);
             if(colCode!=null&&!colCode.isEmpty()){
                 try{
                     JSONObject sub=portal.call("getNextColumns",new JSONObject().put("columnCode",colCode).put("pageNum",page).put("pageSize",60).put("version",""));
@@ -473,13 +475,15 @@ final class XuperCatalog {
             // 2. Query v3/searchByName with filter=movie|teleplay (empty value returns 0 on XUPER portal).
             boolean hasMore=false;
             String portalFilter=wantSeries?"teleplay":"movie";
-            String keyword=cleanCategoryKeyword(categoryName);
-            String genreTag=canonicalGenreTag(categoryName);
-            String yearTag=extractYearTag(categoryName);
+            String keyword=cleanCategoryKeyword(safeCatName);
+            String genreTag=canonicalGenreTag(safeCatName);
+            String yearTag=extractYearTag(safeCatName);
             String[] shards=new String[]{"a","e","o","i","u"};
             if(!genreTag.isEmpty()||!yearTag.isEmpty()||keyword.isEmpty()){
-                int idx=(page-1)%shards.length;
-                int shardPage=((page-1)/shards.length)+1;
+                boolean isAllUnfiltered=safeCatId.isEmpty()&&genreTag.isEmpty()&&yearTag.isEmpty();
+                int effectivePage=isAllUnfiltered?(page+shards.length):page;
+                int idx=(effectivePage-1)%shards.length;
+                int shardPage=((effectivePage-1)/shards.length)+1;
                 try{
                     JSONObject resp=portal.call("v3/searchByName",new JSONObject()
                         .put("value",shards[idx]).put("type","1").put("columnId","").put("filter",portalFilter)
@@ -489,7 +493,10 @@ final class XuperCatalog {
                     if(found.size()>=90||(shardPage*100<total&&!found.isEmpty()))hasMore=true;
                     for(JSONObject a:found){
                         if(isSeriesAsset(a)!=wantSeries)continue;
-                        if(!genreTag.isEmpty()&&!a.optString("tags","").toLowerCase(Locale.ROOT).contains(genreTag))continue;
+                        if(!genreTag.isEmpty()){
+                            String tags=(a.optString("tags","")+" "+a.optString("categoryName","")).toLowerCase(Locale.ROOT);
+                            if(!tags.contains(genreTag))continue;
+                        }
                         if(!yearTag.isEmpty()&&!a.optString("releaseTime",a.optString("releaseDate","")).startsWith(yearTag))continue;
                         String cid=a.optString("contentId",a.optString("id",""));
                         if(!cid.isEmpty()&&seenRaw.add(cid))rawAssets.add(a);
@@ -549,7 +556,7 @@ final class XuperCatalog {
 
     private static String cleanCategoryKeyword(String label){
         if(label==null)return "";
-        String cleaned=label.replaceAll("(?i)\\b(pel[ií]culas?|movies?|series?|de|del|la|las|el|los|en|y|para|colecci[oó]n|todos|todas|cat[aá]logo|all|free|gratis)\\b"," ")
+        String cleaned=label.replaceAll("(?i)\\b(pel[ií]culas?|movies?|series?|de|del|la|las|el|los|en|y|para|colecci[oó]n|todos|todas|cat[aá]logo|all|free|gratis|explorar|recientes|populares|destacados|estrenos|top)\\b"," ")
             .replaceAll("[^\\p{L}\\p{N}\\s]"," ")
             .replaceAll("\\s{2,}"," ")
             .trim();

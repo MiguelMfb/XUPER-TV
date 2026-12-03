@@ -8,8 +8,8 @@ android {
         applicationId 'com.xupertv.plus.tv'
         minSdk 26
         targetSdk 34
-        versionCode 15
-        versionName '0.4.4'
+        versionCode 16
+        versionName '0.4.5'
         testInstrumentationRunner 'com.xupertv.plus.tv.LiveHardwareInstrumentation'
         buildConfigField 'boolean', 'FIRE_TV', 'false'
         buildConfigField 'boolean', 'GOOGLE_TV', 'false'
