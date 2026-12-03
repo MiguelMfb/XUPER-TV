@@ -1,0 +1,67 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.plugin.compose' }
+android {
+    namespace 'com.xupertv.plus.tv'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+    sourceSets.main.assets.srcDir rootProject.file('config')
+    defaultConfig {
+        applicationId 'com.xupertv.plus.tv'
+        minSdk 26
+        targetSdk 34
+        versionCode 15
+        versionName '0.4.4'
+        testInstrumentationRunner 'com.xupertv.plus.tv.LiveHardwareInstrumentation'
+        buildConfigField 'boolean', 'FIRE_TV', 'false'
+        buildConfigField 'boolean', 'GOOGLE_TV', 'false'
+    }
+    buildFeatures { buildConfig true; compose true }
+    signingConfigs {
+        localRelease {
+            def key = providers.environmentVariable('XUPER_KEYSTORE').orNull
+            if(key) {
+                storeFile file(key)
+                storePassword providers.environmentVariable('XUPER_KEYSTORE_PASSWORD').get()
+                keyAlias 'xuper-local'
+                keyPassword providers.environmentVariable('XUPER_KEYSTORE_PASSWORD').get()
+            }
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    buildTypes { release { minifyEnabled true; shrinkResources true; if(providers.environmentVariable('XUPER_KEYSTORE').isPresent()) signingConfig signingConfigs.localRelease; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'; testProguardFiles 'test-proguard-rules.pro' } }
+    testBuildType providers.gradleProperty('xuperDeviceTests').map { it.toBoolean() ? 'release' : 'debug' }.getOrElse('debug')
+    testOptions {
+        unitTests.includeAndroidResources true
+        unitTests.all {
+            dependsOn rootProject.tasks.named('buildRustHost')
+            systemProperty 'java.library.path', new File(rootProject.ext.xuperNativeTarget, 'debug').absolutePath
+            systemProperty 'xuper.preview', providers.environmentVariable('XUPER_PREVIEW_PATH').getOrElse('')
+            forkEvery = 1
+            maxHeapSize = '2g'
+        }
+    }
+    packaging { jniLibs { useLegacyPackaging true; pickFirsts += ['**/libc++_shared.so'] } }
+    splits { abi { enable true; reset(); include 'armeabi-v7a','arm64-v8a','x86_64'; universalApk false } }
+}
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.02.00')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core'
+    implementation 'androidx.tv:tv-material:1.0.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation 'io.coil-kt:coil-svg:2.7.0'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'org.videolan.android:libvlc-all:3.7.7'
+    implementation 'androidx.media3:media3-exoplayer:1.9.4'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.9.4'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.9.4'
+    implementation 'androidx.media3:media3-ui:1.9.4'
+    implementation 'io.github.jamaismagic.ffmpeg:ffmpeg-kit-main-16kb:6.1.4'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+}

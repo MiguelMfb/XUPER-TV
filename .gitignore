@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+work/
+**/build/
+native/target/
+local.properties
+app/src/main/jniLibs/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+password.txt
+.idea/
+*.iml
+.DS_Store
+verification/

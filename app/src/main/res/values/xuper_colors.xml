@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="xuper_black">#000000</color>
+    <color name="xuper_surface">#0B0D16</color>
+    <color name="xuper_primary">#164BFF</color>
+    <color name="xuper_accent">#00BFFF</color>
+    <color name="xuper_gold">#FFAA00</color>
+</resources>

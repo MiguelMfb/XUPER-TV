@@ -1,0 +1,70 @@
+// Native builds are part of Gradle, with no checked-in binaries or host paths.
+def windows = System.getProperty('os.name').toLowerCase().contains('windows')
+def nativeDirectory = rootProject.file('native')
+def nativeTarget = rootProject.file(providers.environmentVariable('CARGO_TARGET_DIR').getOrElse('native/target'))
+ext.xuperNativeTarget = nativeTarget
+def cargo = providers.environmentVariable('CARGO').getOrElse(windows ? 'cargo.exe' : 'cargo')
+def rustAndroid = tasks.register('buildRustAndroid') {
+    inputs.files(fileTree(nativeDirectory) { include 'src/**', 'Cargo.toml', 'Cargo.lock' })
+    outputs.dir(layout.buildDirectory.dir('rust-libs'))
+    doLast {
+        def sdk = providers.environmentVariable('ANDROID_HOME').orNull ?: providers.environmentVariable('ANDROID_SDK_ROOT').orNull
+        if (!sdk) {
+            def properties = new Properties()
+            def local = rootProject.file('local.properties')
+            if (local.exists()) local.withInputStream { properties.load(it) }
+            sdk = properties.getProperty('sdk.dir')
+        }
+        if (!sdk) throw new GradleException('Set ANDROID_HOME to your Android SDK.')
+        def host = windows ? 'windows-x86_64' : System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64'
+        def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orNull
+        if (!ndk) {
+            def preferred = new File("${sdk}/ndk/28.2.13676358")
+            if (new File(preferred, "toolchains/llvm/prebuilt/${host}/bin").isDirectory()) {
+                ndk = preferred.absolutePath
+            } else {
+                def ndkRoot = new File("${sdk}/ndk")
+                def found = ndkRoot.isDirectory() ? ndkRoot.listFiles()?.findAll {
+                    it.isDirectory() && new File(it, "toolchains/llvm/prebuilt/${host}/bin").isDirectory()
+                }?.sort { a, b -> b.name <=> a.name }?.first() : null
+                ndk = found ? found.absolutePath : preferred.absolutePath
+            }
+        }
+        def toolchain = new File(ndk, "toolchains/llvm/prebuilt/${host}/bin")
+        [
+            ['aarch64-linux-android','arm64-v8a','aarch64-linux-android26-clang'],
+            ['armv7-linux-androideabi','armeabi-v7a','armv7a-linux-androideabi26-clang'],
+            ['x86_64-linux-android','x86_64','x86_64-linux-android26-clang']
+        ].each { entry ->
+            def linker = new File(toolchain, entry[2] + (windows ? '.cmd' : ''))
+            if (!linker.isFile()) throw new GradleException("Missing NDK linker: ${linker}")
+            providers.exec {
+                workingDir nativeDirectory
+                commandLine cargo, 'build', '--release', '--locked', '--target', entry[0]
+                environment 'CARGO_TARGET_DIR', nativeTarget.absolutePath
+                environment "CARGO_TARGET_${entry[0].toUpperCase().replace('-','_')}_LINKER", linker.absolutePath
+            }.result.get().assertNormalExitValue()
+            copy {
+                from new File(nativeTarget, "${entry[0]}/release/libxuper_core.so")
+                into layout.buildDirectory.dir("rust-libs/${entry[1]}")
+            }
+        }
+    }
+}
+tasks.register('buildRustHost') {
+    inputs.files(fileTree(nativeDirectory) { include 'src/**', 'Cargo.toml', 'Cargo.lock' })
+    outputs.file(new File(nativeTarget, 'debug/' + (windows ? 'xuper_core.dll' : System.getProperty('os.name').toLowerCase().contains('mac') ? 'libxuper_core.dylib' : 'libxuper_core.so')))
+    doLast {
+        providers.exec {
+            workingDir nativeDirectory
+            commandLine cargo, 'build', '--locked'
+            environment 'CARGO_TARGET_DIR', nativeTarget.absolutePath
+        }.result.get().assertNormalExitValue()
+    }
+}
+subprojects {
+    plugins.withId('com.android.application') {
+        android.sourceSets.main.jniLibs.setSrcDirs([rootProject.layout.buildDirectory.dir('rust-libs')])
+        tasks.named('preBuild').configure { dependsOn rustAndroid }
+    }
+}

@@ -1,0 +1,526 @@
+{
+  "version": 1,
+  "countries": [
+    {
+      "code": "CO",
+      "name": "Colombia",
+      "aliases": [
+        "CO",
+        "COL",
+        "COLOMBIA"
+      ]
+    },
+    {
+      "code": "MX",
+      "name": "México",
+      "aliases": [
+        "MX",
+        "MEX",
+        "MEXICO"
+      ]
+    },
+    {
+      "code": "AR",
+      "name": "Argentina",
+      "aliases": [
+        "AR",
+        "ARG",
+        "ARGENTINA"
+      ]
+    },
+    {
+      "code": "CL",
+      "name": "Chile",
+      "aliases": [
+        "CL",
+        "CHILE"
+      ]
+    },
+    {
+      "code": "PE",
+      "name": "Perú",
+      "aliases": [
+        "PE",
+        "PER",
+        "PERU"
+      ]
+    },
+    {
+      "code": "EC",
+      "name": "Ecuador",
+      "aliases": [
+        "EC",
+        "ECU",
+        "ECUADOR"
+      ]
+    },
+    {
+      "code": "US",
+      "name": "Estados Unidos",
+      "aliases": [
+        "US",
+        "USA",
+        "ESTADOS UNIDOS",
+        "UNITED STATES"
+      ]
+    },
+    {
+      "code": "ES",
+      "name": "España",
+      "aliases": [
+        "ES",
+        "ESP",
+        "ESPANA",
+        "SPAIN"
+      ]
+    },
+    {
+      "code": "PT",
+      "name": "Portugal",
+      "aliases": [
+        "PT",
+        "PORTUGAL"
+      ]
+    },
+    {
+      "code": "BR",
+      "name": "Brasil",
+      "aliases": [
+        "BR",
+        "BRASIL",
+        "BRAZIL"
+      ]
+    },
+    {
+      "code": "GB",
+      "name": "Reino Unido",
+      "aliases": [
+        "GB",
+        "UK",
+        "REINO UNIDO",
+        "UNITED KINGDOM",
+        "INGLATERRA"
+      ]
+    },
+    {
+      "code": "CA",
+      "name": "Canadá",
+      "aliases": [
+        "CA",
+        "CANADA"
+      ]
+    },
+    {
+      "code": "UY",
+      "name": "Uruguay",
+      "aliases": [
+        "UY",
+        "URUGUAY"
+      ]
+    },
+    {
+      "code": "BO",
+      "name": "Bolivia",
+      "aliases": [
+        "BO",
+        "BOLIVIA"
+      ]
+    },
+    {
+      "code": "PY",
+      "name": "Paraguay",
+      "aliases": [
+        "PY",
+        "PARAGUAY"
+      ]
+    },
+    {
+      "code": "VE",
+      "name": "Venezuela",
+      "aliases": [
+        "VE",
+        "VENEZUELA"
+      ]
+    },
+    {
+      "code": "CR",
+      "name": "Costa Rica",
+      "aliases": [
+        "CR",
+        "COSTA RICA"
+      ]
+    },
+    {
+      "code": "PA",
+      "name": "Panamá",
+      "aliases": [
+        "PA",
+        "PANAMA"
+      ]
+    },
+    {
+      "code": "GT",
+      "name": "Guatemala",
+      "aliases": [
+        "GT",
+        "GUATEMALA"
+      ]
+    },
+    {
+      "code": "HN",
+      "name": "Honduras",
+      "aliases": [
+        "HN",
+        "HONDURAS"
+      ]
+    },
+    {
+      "code": "SV",
+      "name": "El Salvador",
+      "aliases": [
+        "SV",
+        "EL SALVADOR"
+      ]
+    },
+    {
+      "code": "NI",
+      "name": "Nicaragua",
+      "aliases": [
+        "NI",
+        "NICARAGUA"
+      ]
+    },
+    {
+      "code": "DO",
+      "name": "República Dominicana",
+      "aliases": [
+        "DO",
+        "RD",
+        "REPUBLICA DOMINICANA"
+      ]
+    },
+    {
+      "code": "CU",
+      "name": "Cuba",
+      "aliases": [
+        "CU",
+        "CUBA"
+      ]
+    },
+    {
+      "code": "FR",
+      "name": "Francia",
+      "aliases": [
+        "FR",
+        "FRANCIA",
+        "FRANCE"
+      ]
+    },
+    {
+      "code": "DE",
+      "name": "Alemania",
+      "aliases": [
+        "DE",
+        "ALEMANIA",
+        "GERMANY"
+      ]
+    },
+    {
+      "code": "IT",
+      "name": "Italia",
+      "aliases": [
+        "IT",
+        "ITALIA",
+        "ITALY"
+      ]
+    },
+    {
+      "code": "NL",
+      "name": "Países Bajos",
+      "aliases": [
+        "NL",
+        "HOLANDA",
+        "PAISES BAJOS",
+        "NETHERLANDS"
+      ]
+    },
+    {
+      "code": "CH",
+      "name": "Suiza",
+      "aliases": [
+        "CH",
+        "SUIZA",
+        "SWITZERLAND"
+      ]
+    },
+    {
+      "code": "AT",
+      "name": "Austria",
+      "aliases": [
+        "AT",
+        "AUSTRIA"
+      ]
+    },
+    {
+      "code": "PL",
+      "name": "Polonia",
+      "aliases": [
+        "PL",
+        "POLONIA",
+        "POLAND"
+      ]
+    },
+    {
+      "code": "JP",
+      "name": "Japón",
+      "aliases": [
+        "JP",
+        "JAPON",
+        "JAPAN"
+      ]
+    },
+    {
+      "code": "AU",
+      "name": "Australia",
+      "aliases": [
+        "AU",
+        "AUSTRALIA"
+      ]
+    },
+    {
+      "code": "INT",
+      "name": "Internacional",
+      "aliases": [
+        "INT",
+        "INTERNACIONAL"
+      ]
+    }
+  ],
+  "categories": [
+    {
+      "id": "adult",
+      "name": "Adultos",
+      "keywords": [
+        "ADULTOS",
+        "ADULT",
+        "XXX",
+        "PLAYBOY",
+        "PENTHOUSE",
+        "HUSTLER",
+        "VENUS",
+        "SEX",
+        "EROTICO"
+      ]
+    },
+    {
+      "id": "live-events",
+      "name": "Eventos en vivo",
+      "keywords": [
+        "PPV",
+        "EVENTO",
+        "EVENTOS",
+        "EVENT",
+        "EVENTS",
+        "UFC",
+        "WWE",
+        "BOXEO",
+        "FORMULA 1",
+        "F1"
+      ]
+    },
+    {
+      "id": "247",
+      "name": "24/7",
+      "keywords": [
+        "24/7",
+        "24 7",
+        "24H",
+        "24 HORAS"
+      ]
+    },
+    {
+      "id": "sports",
+      "name": "Deportes",
+      "keywords": [
+        "SPORT",
+        "SPORTS",
+        "DEPORTES",
+        "ESPN",
+        "DSports",
+        "FUTBOL",
+        "FOOTBALL",
+        "BEIN",
+        "DAZN",
+        "TUDN",
+        "GOL",
+        "PREMIER LEAGUE",
+        "LA LIGA",
+        "LALIGA",
+        "CHAMPIONS"
+      ]
+    },
+    {
+      "id": "news",
+      "name": "Noticias",
+      "keywords": [
+        "NOTICIAS",
+        "NEWS",
+        "CNN",
+        "BBC NEWS",
+        "EURONEWS",
+        "FRANCE 24",
+        "DW",
+        "TELESUR",
+        "NTN24"
+      ]
+    },
+    {
+      "id": "kids",
+      "name": "Infantiles",
+      "keywords": [
+        "INFANTIL",
+        "INFANTILES",
+        "KIDS",
+        "JUNIOR",
+        "DISNEY",
+        "NICKELODEON",
+        "CARTOON",
+        "BOOMERANG",
+        "NICK",
+        "BABY"
+      ]
+    },
+    {
+      "id": "documentary",
+      "name": "Documentales",
+      "keywords": [
+        "DOCUMENTAL",
+        "DOCUMENTALES",
+        "CULTURA",
+        "DISCOVERY",
+        "HISTORY",
+        "NATIONAL GEOGRAPHIC",
+        "NAT GEO",
+        "ANIMAL PLANET",
+        "SMITHSONIAN"
+      ]
+    },
+    {
+      "id": "music",
+      "name": "Música",
+      "keywords": [
+        "MUSICA",
+        "MUSIC",
+        "MTV",
+        "VH1",
+        "TELEHIT",
+        "CONCIERTOS"
+      ]
+    },
+    {
+      "id": "novelas",
+      "name": "Novelas y realities",
+      "keywords": [
+        "NOVELAS",
+        "NOVELA",
+        "REALITY",
+        "REALITIES",
+        "TLNOVELAS",
+        "PASIONES"
+      ]
+    },
+    {
+      "id": "cinema",
+      "name": "Cine y premium",
+      "keywords": [
+        "CINE",
+        "CINEMA",
+        "MOVIES",
+        "PELICULAS",
+        "HBO",
+        "CINEMAX",
+        "STARZ",
+        "SHOWTIME",
+        "PARAMOUNT",
+        "AMC",
+        "UNIVERSAL",
+        "TNT",
+        "PREMIUM"
+      ]
+    },
+    {
+      "id": "religious",
+      "name": "Religiosos",
+      "keywords": [
+        "RELIGIOSO",
+        "RELIGIOSOS",
+        "CRISTIANO",
+        "CRISTIANOS",
+        "EWTN",
+        "ENLACE",
+        "3ABN",
+        "ESPERANZA"
+      ]
+    },
+    {
+      "id": "entertainment",
+      "name": "Entretenimiento",
+      "keywords": [
+        "ENTRETENIMIENTO",
+        "ENTERTAINMENT",
+        "COMEDY",
+        "COMEDIA",
+        "VARIEDADES",
+        "A&E",
+        "LIFETIME",
+        "E!"
+      ]
+    },
+    {
+      "id": "general",
+      "name": "TV general",
+      "keywords": []
+    }
+  ],
+  "qualityTokens": [
+    "FHD",
+    "UHD",
+    "HD",
+    "SD",
+    "4K",
+    "8K",
+    "1080P",
+    "720P",
+    "2160P"
+  ],
+  "technicalTokens": [
+    "HEVC",
+    "H265",
+    "H264",
+    "ONLINE",
+    "OFFLINE",
+    "BACKUP",
+    "TEST"
+  ],
+  "channelAliases": {
+    "WIN+": "WIN SPORTS+",
+    "DSPORTS": "DIRECTV SPORTS",
+    "DSPORTS 2": "DIRECTV SPORTS 2",
+    "DSPORTS+": "DIRECTV SPORTS+"
+  },
+  "overrides": {},
+  "displayNames": {
+    "WIN SPORTS+": "Win Sports+",
+    "WIN SPORTS": "Win Sports",
+    "DIRECTV SPORTS": "DIRECTV Sports",
+    "ESPN DEPORTES": "ESPN Deportes",
+    "FOX SPORTS": "Fox Sports",
+    "CARTOON NETWORK": "Cartoon Network",
+    "DISCOVERY CHANNEL": "Discovery Channel",
+    "NATIONAL GEOGRAPHIC": "National Geographic",
+    "CARACOL": "Caracol",
+    "RCN": "RCN",
+    "NOTICIAS 24": "Noticias 24",
+    "CINE EN VIVO": "Cine en vivo"
+  }
+}
