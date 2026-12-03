@@ -17,9 +17,21 @@ Abre directamente la biblioteca local sin requerir cuentas, registro ni Firebase
 
 - `app/` — aplicación Android (Kotlin + Compose for TV / Mobile + Java + Media3 + libVLC + SQLite).
 - `native/` — núcleo en Rust (JNI) para normalización de búsquedas, identificadores estables y transformación compacta del catálogo.
+- `windows/` — cliente nativo ligero **100% en Rust** para Windows (`tao` + `wry` WebView2 + `rustls` + proxy multimedia local `127.0.0.1` + reproductor HLS/DASH/ClearKey/MP4), compilado en un único `xuper-tv.exe` portable.
 - `config/` — taxonomía de canales y catálogo inicial de arranque.
 
-## Compilación
+## Compilación (Windows — 100% Rust)
+
+Requisitos: **Rust** (MSVC toolchain en Windows 10/11).
+
+```powershell
+cd windows
+cargo build --release
+```
+
+El ejecutable portable queda en `windows/target/release/xuper-tv.exe` (también disponible en la pestaña **Releases** del repositorio).
+
+## Compilación (Android)
 
 Requisitos:
 - **JDK 17**

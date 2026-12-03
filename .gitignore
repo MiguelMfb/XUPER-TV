@@ -3,6 +3,7 @@
 work/
 **/build/
 native/target/
+windows/target/
 local.properties
 app/src/main/jniLibs/
 *.apk
